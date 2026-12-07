@@ -1,0 +1,60 @@
+name: Rellenar días que faltan en el histórico (solo una vez)
+
+# Del 3 al 6 de diciembre de 2026 la tarea diaria falló porque el Ministerio cambió de servidor.
+# Esta tarea descarga esos días del servicio de precios por fecha del Ministerio
+# (fotografía a las 0:00 de cada día) y los añade al histórico con el mismo guion de cada mañana.
+# Nunca sobrescribe un día que ya esté en el histórico.
+# Solo sube a IONOS precios-historico.json; precios.json no se toca.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  rellenar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Descargar los días que faltan y añadirlos al histórico
+        shell: pwsh
+        run: |
+          $base = 'https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/PreciosCarburantes/EstacionesTerrestresHist'
+          $hechos = 0
+          foreach ($d in '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06') {
+            $hist = Get-Content datos/precios-historico.json -Raw | ConvertFrom-Json
+            if (@($hist | Where-Object { [string]$_.f -eq $d }).Count -gt 0) { "Ya estaba en el histórico: $d"; continue }
+            $f = [datetime]::ParseExact($d, 'yyyy-MM-dd', $null).ToString('dd-MM-yyyy')
+            curl --fail --silent --show-error --max-time 180 --retry 3 --retry-delay 30 --retry-all-errors -H Accept:application/json -o "hist-$d.json" "$base/$f"
+            if ($LASTEXITCODE -ne 0) { throw "No se pudo descargar el día $d" }
+            ./scripts/actualizar-precios.ps1 -Entrada "hist-$d.json" -OutDir salida -HistoricoPath datos/precios-historico.json -HistProvinciasPath datos/provincias-historico.json
+            $hechos++
+          }
+          "Días añadidos: $hechos" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          Copy-Item datos/precios-historico.json salida/precios-historico.json -Force
+
+      - name: Guardar el histórico en el repositorio
+        run: |
+          git config user.name "todocoches-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add datos/
+          git diff --cached --quiet && { echo "Nada que guardar"; exit 0; }
+          git commit -m "Histórico: días del 3 al 6 de diciembre de 2026"
+          git pull --rebase
+          git push
+
+      - name: Subir solo precios-historico.json a IONOS
+        env:
+          SFTP_HOST: ${{ secrets.SFTP_HOST }}
+          SFTP_USER: ${{ secrets.SFTP_USER }}
+          LFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
+          SFTP_PATH: ${{ secrets.SFTP_PATH }}
+        run: |
+          for i in 1 2 3 4; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq lftp && break
+            echo "Intento $i para instalar lftp fallido; se reintenta en 60 s"; sleep 60
+          done
+          command -v lftp >/dev/null || { echo "::error::No se pudo instalar lftp por un fallo de red de GitHub"; exit 1; }
+          lftp --env-password -u "$SFTP_USER" "sftp://$SFTP_HOST" -e "set sftp:auto-confirm yes; set net:max-retries 2; set net:timeout 30; cd \"${SFTP_PATH:-/}\"; lcd salida; put precios-historico.json; bye"
