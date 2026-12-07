@@ -29,7 +29,7 @@ Actions → Actualizar precios de combustible → Run workflow
 ## Probarlo en el ordenador
 
 ```powershell
-curl.exe -o datos-ministerio.json -H "Accept: application/json" "https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/"
+curl.exe -o datos-ministerio.json -H "Accept: application/json" "https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/PreciosCarburantes/EstacionesTerrestres/"
 .\scripts\actualizar-precios.ps1 -Entrada datos-ministerio.json -OutDir salida -HistoricoPath datos\precios-historico.json
 ```
 
