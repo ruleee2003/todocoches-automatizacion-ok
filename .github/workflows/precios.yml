@@ -2,16 +2,46 @@ name: Actualizar precios de combustible
 
 on:
   schedule:
-    - cron: '30 6 * * *'   # cada día, sobre las 7:30-8:30 en España
-  workflow_dispatch:       # permite lanzarlo a mano desde la pestaña Actions
+    # GitHub retrasa mucho las tareas programadas (en diciembre de 2026, de 12 a 15 horas) y a veces no las lanza.
+    # Por eso hay cuatro avisos al día: el primero que funcione actualiza los precios y los demás no hacen nada.
+    - cron: '30 6 * * *'
+    - cron: '17 10 * * *'
+    - cron: '43 14 * * *'
+    - cron: '11 19 * * *'
+  workflow_dispatch:       # permite lanzarlo a mano desde la pestaña Actions; a mano siempre se ejecuta
 
 permissions:
   contents: write
 
+# Nunca dos ejecuciones a la vez: la segunda espera a que acabe la primera.
+concurrency:
+  group: precios
+  cancel-in-progress: false
+
 jobs:
-  precios:
+  comprobar:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      hecho: ${{ steps.c.outputs.hecho }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: c
+        name: Ver si los precios de hoy ya están guardados
+        run: |
+          HOY=$(TZ=Europe/Madrid date +%F)
+          if [ "${{ github.event_name }}" = "schedule" ] && grep -q "\"f\":\"$HOY\"" datos/precios-historico.json 2>/dev/null; then
+            echo "Los precios del $HOY ya están publicados; esta ejecución no hace nada."
+            echo "hecho=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "hecho=0" >> "$GITHUB_OUTPUT"
+          fi
+
+  precios:
+    needs: comprobar
+    if: needs.comprobar.outputs.hecho != '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
 
@@ -22,7 +52,7 @@ jobs:
           # Se prueba primero el nuevo y, si falla, el antiguo por si vuelve.
           NUEVA="https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/PreciosCarburantes/EstacionesTerrestres/"
           ANTIGUA="https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/"
-          OPC="--fail --silent --show-error --max-time 180 --retry 3 --retry-delay 30 --retry-all-errors -H Accept:application/json -o datos-ministerio.json"
+          OPC="--fail --silent --show-error --connect-timeout 30 --max-time 120 --retry 2 --retry-delay 20 --retry-all-errors -H Accept:application/json -o datos-ministerio.json"
           ok=""
           for URL in "$NUEVA" "$ANTIGUA"; do
             if curl $OPC "$URL"; then ok=1; echo "Descarga correcta desde $URL"; break; fi
