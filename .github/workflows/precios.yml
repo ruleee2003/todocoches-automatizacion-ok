@@ -41,7 +41,7 @@ jobs:
     needs: comprobar
     if: needs.comprobar.outputs.hecho != '1'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
@@ -52,19 +52,20 @@ jobs:
           # Se prueba primero el nuevo y, si falla, el antiguo por si vuelve.
           NUEVA="https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/PreciosCarburantes/EstacionesTerrestres/"
           ANTIGUA="https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/"
-          OPC="--fail --silent --show-error --connect-timeout 30 --max-time 120 --retry 2 --retry-delay 20 --retry-all-errors -H Accept:application/json -o datos-ministerio.json"
+          # Desde GitHub el servidor nuevo a veces responde en segundos y a veces se cuelga o da error durante un rato.
+          # Por eso se hacen hasta 5 rondas separadas por 2 minutos, y en cada intento se apunta el código y el tiempo.
           ok=""
-          for URL in "$NUEVA" "$ANTIGUA"; do
-            if curl $OPC "$URL"; then ok=1; echo "Descarga correcta desde $URL"; break; fi
-            echo "::warning::Ha fallado la descarga desde $URL"
+          for RONDA in 1 2 3 4 5; do
+            for URL in "$NUEVA" "$ANTIGUA"; do
+              rm -f datos-ministerio.json
+              RES=$(curl --silent --show-error --connect-timeout 20 --max-time 150 -H Accept:application/json \
+                    -o datos-ministerio.json -w '%{http_code} %{size_download} bytes %{time_total}s' "$URL" 2>&1) || true
+              echo "Ronda $RONDA · $URL → $RES"
+              if grep -q '"ListaEESSPrecio"' datos-ministerio.json 2>/dev/null; then ok=1; echo "Descarga correcta desde $URL"; break 2; fi
+            done
+            if [ "$RONDA" -lt 5 ]; then sleep 120; fi
           done
-          if [ -z "$ok" ]; then
-            echo "Se reintenta con el certificado intermedio de DigiCert y se detalla la conexión"
-            curl --fail --silent --show-error -o intermedio.crt "http://cacerts.digicert.eu/DigiCertG2TLSEURSA4096SHA3842022CA1.crt"
-            openssl x509 -inform DER -in intermedio.crt -out intermedio.pem || cp intermedio.crt intermedio.pem
-            cat /etc/ssl/certs/ca-certificates.crt intermedio.pem > certificados.pem
-            curl --verbose --cacert certificados.pem $OPC "$NUEVA" || curl --verbose --cacert certificados.pem $OPC "$ANTIGUA"
-          fi
+          [ -n "$ok" ] || echo "::error::El Ministerio no ha respondido en 5 rondas; se volverá a intentar en la siguiente hora programada."
           # Comprobar que es el JSON con las estaciones y no una página de error
           grep -q '"ListaEESSPrecio"' datos-ministerio.json || { echo "::error::El Ministerio no ha devuelto la lista de estaciones."; head -c 500 datos-ministerio.json; exit 1; }
           ls -l datos-ministerio.json
