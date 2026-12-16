@@ -57,3 +57,15 @@ Al final de la tarea diaria, `scripts/generar-mapa.ps1` crea un archivo por prov
 La tarea `Permitir la ubicación en el mapa` solo hace falta una vez: cambia en el `.htaccess` del servidor `geolocation=()` por `geolocation=(self)` para que funcione «Cerca de mí», y deja una copia en `.htaccess.antes-mapa`.
 
 La tarea `Redirigir subpáginas unidas a sus fichas` solo hace falta una vez, después de publicar la web: añade al `.htaccess` del servidor las redirecciones 301 de las 7 subpáginas integradas en sus fichas y deja una copia en `.htaccess.antes-redirecciones`.
+
+## Precios desde el PC (desde diciembre de 2026)
+
+El servidor del Ministerio (`energia.serviciosmin.gob.es`) no acepta conexiones desde fuera de España, y GitHub está fuera. Por eso una tarea programada del PC descarga los datos cada día y los deja en la release `ministerio` de este repositorio. Después lanza «Actualizar precios de combustible». `precios.yml` usa ese archivo si es de hoy; si no, intenta descargarlo como antes.
+
+Los scripts están en la carpeta `pc` (no hace falta subirla a GitHub):
+
+1. Crear un token en GitHub → Settings → Developer settings → Fine-grained tokens. Solo este repositorio. Permisos: **Contents: Read and write** y **Actions: Read and write**. Caducidad: 1 año.
+2. `pc\configurar-token.ps1`: lo pide y lo guarda cifrado; solo tu usuario de Windows puede leerlo.
+3. `pc\instalar-tarea.ps1`: crea la tarea «Todocoches - precios» (8:00 y 13:00, o al encender el PC).
+
+El registro está en `%LOCALAPPDATA%\todocoches\registro.txt`. Si el PC está apagado todo el día, ese día no hay precios nuevos y la web conserva los últimos.
