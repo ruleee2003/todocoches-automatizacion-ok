@@ -46,6 +46,8 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Descargar los datos del Ministerio
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # Desde diciembre de 2026 el servidor antiguo (sedeaplicaciones.minetur.gob.es) responde 503.
           # El Ministerio sirve la misma API, con las mismas rutas y el mismo JSON, en energia.serviciosmin.gob.es.
@@ -55,7 +57,17 @@ jobs:
           # Desde GitHub el servidor nuevo a veces responde en segundos y a veces se cuelga o da error durante un rato.
           # Por eso se hacen hasta 5 rondas separadas por 2 minutos, y en cada intento se apunta el código y el tiempo.
           ok=""
-          for RONDA in 1 2 3 4 5; do
+          # Opción 1: el archivo que sube cada día el PC del dueño (tarea «Todocoches - precios»), si es de hoy.
+          HOYES=$(TZ=Europe/Madrid date +%d/%m/%Y)
+          if gh release download ministerio --repo "$GITHUB_REPOSITORY" --pattern ministerio.json.gz --clobber 2>/dev/null \
+             && gunzip -c ministerio.json.gz > datos-ministerio.json \
+             && grep -q '"ListaEESSPrecio"' datos-ministerio.json \
+             && head -c 40 datos-ministerio.json | grep -q "\"Fecha\":\"${HOYES//\//\\\\/}"; then
+            ok=1; echo "Usando los datos de hoy que ha subido el PC: $(head -c 40 datos-ministerio.json)"
+          else
+            echo "No hay datos de hoy subidos por el PC; se intenta descargar del Ministerio."
+          fi
+          [ -n "$ok" ] || for RONDA in 1 2 3 4 5; do
             for URL in "$NUEVA" "$ANTIGUA"; do
               rm -f datos-ministerio.json
               RES=$(curl --silent --show-error --connect-timeout 20 --max-time 150 -H Accept:application/json \
