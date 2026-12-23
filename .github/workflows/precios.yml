@@ -65,7 +65,22 @@ jobs:
              && head -c 40 datos-ministerio.json | grep -q "\"Fecha\":\"${HOYES//\//\\\\/}"; then
             ok=1; echo "Usando los datos de hoy que ha subido el PC: $(head -c 40 datos-ministerio.json)"
           else
-            echo "No hay datos de hoy subidos por el PC; se intenta descargar del Ministerio."
+            echo "No hay datos de hoy subidos por el PC; se prueba con el geoportal del Ministerio."
+          fi
+          # Opción 2 (sin PC): precios de hoy del geoportal (sí accesible desde fuera de España) cruzados con el
+          # catálogo de gasolineras del último archivo completo que subió el PC, aunque sea de otro día.
+          if [ -z "$ok" ] && [ -s ministerio.json.gz ]; then
+            gunzip -c ministerio.json.gz > catalogo-estaciones.json || true
+            mkdir -p geoportal
+            for C in G95E5 GOA G98E5 GLP; do
+              curl --fail --silent --show-error --connect-timeout 20 --max-time 120 --retry 3 --retry-delay 30 --retry-all-errors \
+                   -o "geoportal/eess_$C.zip" "https://geoportal.minetur.gob.es/ficherosCarburantes/eess_$C.zip" || echo "No se ha podido descargar $C del geoportal"
+            done
+            if python3 scripts/reconstruir-geoportal.py catalogo-estaciones.json geoportal datos-ministerio.json "$HOYES"; then
+              ok=1; echo "Usando los precios de hoy del geoportal."
+            else
+              rm -f datos-ministerio.json
+            fi
           fi
           [ -n "$ok" ] || for RONDA in 1 2 3 4 5; do
             for URL in "$NUEVA" "$ANTIGUA"; do
