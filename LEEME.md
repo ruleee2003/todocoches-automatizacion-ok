@@ -68,4 +68,10 @@ Los scripts están en la carpeta `pc` (no hace falta subirla a GitHub):
 2. `pc\configurar-token.ps1`: lo pide y lo guarda cifrado; solo tu usuario de Windows puede leerlo.
 3. `pc\instalar-tarea.ps1`: crea la tarea «Todocoches - precios» (8:00 y 13:00, o al encender el PC).
 
-El registro está en `%LOCALAPPDATA%\todocoches\registro.txt`. Si el PC está apagado todo el día, ese día no hay precios nuevos y la web conserva los últimos.
+El registro está en `%LOCALAPPDATA%\todocoches\registro.txt`.
+
+## Precios sin el PC: geoportal (desde el 23/12/2026)
+
+Si ese día el PC no ha subido datos, `precios.yml` descarga del geoportal del Ministerio (`geoportal.minetur.gob.es/ficherosCarburantes/`, sí accesible desde fuera de España) los archivos de gasolina 95, diésel, gasolina 98 y GLP, que se generan cada noche hacia las 00:30. Esos archivos traen coordenadas, rótulo, horario y precio, pero no provincia ni dirección: `scripts/reconstruir-geoportal.py` los cruza por coordenadas con el último archivo completo que subió el PC (aunque sea de otro día) y genera el mismo JSON que la API. Probado el 23/12/2026: cruza el 99,9 % de las gasolineras y las medias salen a menos de 0,001 € de las de la API.
+
+Así, el PC ya no hace falta cada día: basta con que se encienda de vez en cuando para refrescar el catálogo de gasolineras. Si el cruce baja del 95 %, la tarea sale en rojo y pide encender el PC un día.
